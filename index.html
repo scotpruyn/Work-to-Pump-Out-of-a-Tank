@@ -1,0 +1,217 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Tank Work: Pumping Liquid</title>
+<meta name="claude:search" content="Interactive calculus applet for work problems. Pick a tank (cone, hemisphere, sphere, triangular trough, semicircular trough, or a cylinder on its side), set how full it is and where the liquid is pumped to, then move one thin slice of liquid and lift it to the outlet. A 2D face view and a rotatable 3D view mark the slice size, lift distance and thickness. Also called a tank pumping or work-by-integration visualizer.">
+<style>
+:root{--bg:#f6f7f9;--fg:#1c2430;--mut:#667085;--card:#fff;--bd:#d5dae1;--acc:#2f6fed;--onacc:#fff}
+@media (prefers-color-scheme:dark){:root{color-scheme:dark;--bg:#12161c;--fg:#e8ecf2;--mut:#98a2b3;--card:#1a2029;--bd:#2c3542;--acc:#6a9bff;--onacc:#0b1220}}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--fg);font:15px/1.45 "Avenir Next","Segoe UI",system-ui,sans-serif;padding:calc(14px + env(safe-area-inset-top)) calc(14px + env(safe-area-inset-right)) calc(14px + env(safe-area-inset-bottom)) calc(14px + env(safe-area-inset-left))}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style></head>
+<body>
+<h1>Tank work</h1>
+<style>
+h1{font:600 1.35rem/1.2 Georgia,"Times New Roman",serif;margin:0 0 10px}
+#ctl{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:10px 16px;background:var(--card);border:1px solid var(--bd);border-radius:10px;padding:12px}
+label,.grp{display:flex;flex-direction:column;gap:3px;font-size:.82rem;color:var(--mut)}
+select,input[type=range]{width:100%;font:inherit;color:var(--fg)}
+select{background:var(--bg);border:1px solid var(--bd);border-radius:6px;padding:6px}
+button{font:inherit;background:var(--acc);color:var(--onacc);border:0;border-radius:6px;padding:7px 14px;cursor:pointer;min-width:74px}
+button:focus-visible,select:focus-visible,input:focus-visible{outline:2px solid var(--acc);outline-offset:2px}
+.row{display:flex;gap:12px;align-items:center;flex-wrap:wrap}
+.ck{flex-direction:row;align-items:center;gap:6px;color:var(--fg);font-size:.95rem;font-family:Georgia,serif;font-style:italic}
+output{color:var(--fg);font-weight:600}
+.ck1{flex-direction:row;align-items:center;gap:8px;color:var(--fg);font-size:.95rem}
+@media (min-width:700px){.wide{grid-column:span 2}}
+</style>
+<section id="ctl">
+<label class="wide">Tank
+<select id="tank">
+<option value="cone">Cone, point down (6 m tall, 3 m top radius)</option>
+<option value="hemi">Hemisphere (3 m radius)</option>
+<option value="sph">Sphere (3 m radius)</option>
+<option value="tri">Triangular trough (3 m deep, 6 m wide, 8 m long)</option>
+<option value="semi">Semicircular trough (3 m radius, 8 m long)</option>
+<option value="cyl">Cylinder on its side (3 m radius, 8 m long)</option>
+</select></label>
+<label><span>Liquid level: <output id="depthOut"></output></span><input type="range" id="fill" min="25" max="100" value="100"></label>
+<label>Pump the liquid to
+<select id="outlet"><option value="0">The top of the tank</option><option value="2">2 m above the top of the tank</option></select></label>
+<label>Slice position<input type="range" id="sl" min="0" max="1000" value="450"></label>
+<label>Lift the slice
+<span class="row"><input type="range" id="lift" min="0" max="100" step="any" value="0" style="flex:1;min-width:120px"><button id="pump" type="button">Pump</button></span></label>
+<label class="ck1"><input type="checkbox" id="ckS">Show labels</label>
+</section>
+<style>
+main{margin-top:12px;display:grid;grid-template-columns:repeat(auto-fit,minmax(320px,1fr));gap:12px}
+.pane{position:relative;background:var(--card);border:1px solid var(--bd);border-radius:10px;overflow:hidden;aspect-ratio:4/3}
+canvas{display:block;width:100%;height:100%}
+#c3{touch-action:none;cursor:grab}
+.lb{position:absolute;font:italic 700 18px Georgia,serif;pointer-events:none;transform:translate(-50%,-50%);text-shadow:0 0 3px var(--card),0 0 3px var(--card),0 0 3px var(--card)}
+.cap{position:absolute;right:10px;top:6px;font-size:.75rem;color:var(--mut);pointer-events:none}
+</style>
+<main>
+<div class="pane"><canvas id="c2"></canvas><span class="cap" id="cap2"></span></div>
+<div class="pane" id="p3"><canvas id="c3"></canvas><span class="cap">Drag to rotate, scroll to zoom</span></div>
+</main>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+<script>
+const TAU=Math.PI*2,$=id=>document.getElementById(id),clamp=(x,a,b)=>Math.min(b,Math.max(a,x));
+const circ=(c,r)=>y=>Math.sqrt(Math.max(0,r*r-(y-c)**2));
+/* s(y) is the half-size of the slice at height y: the radius for circular slices, half the width for rectangular ones. y = 0 is the bottom of the tank. */
+const TANKS={
+ cone:{kind:'c',H:6,s:y=>y/2,facts:'Cone with its point down: 6 m tall, 3 m radius across the top.'},
+ hemi:{kind:'c',H:3,s:circ(3,3),facts:'Hemisphere with the flat side up: radius 3 m.'},
+ sph:{kind:'c',H:6,s:circ(3,3),facts:'Sphere: radius 3 m.'},
+ tri:{kind:'r',H:3,L:8,s:y=>y,facts:'Trough 8 m long. Each end is a triangle with the point down, 3 m deep and 6 m wide across the top.'},
+ semi:{kind:'r',H:3,L:8,s:circ(3,3),facts:'Trough 8 m long. Each end is a semicircle of radius 3 m with the flat side up.'},
+ cyl:{kind:'r',H:6,L:8,s:circ(3,3),facts:'Cylinder lying on its side: radius 3 m, 8 m long.'}};
+Object.values(TANKS).forEach(t=>{t.m=0;for(let i=0;i<=200;i++)t.m=Math.max(t.m,t.s(t.H*i/200))});
+const COL={s:0xd6336c,d:0x7048e8,y:0x1f9d63},CSS={s:'#d6336c',d:'#7048e8',y:'#1f9d63'};
+
+let T=TANKS.cone,depth=6,yOut=6,dy=.36,y0=0,ym=0,lift=0,vsize=8,dirty=true,lbls=[],tankLbls=[];
+const camS={az:.75,el:.35,dist:18},ctr=new THREE.Vector3();
+function compute(){
+ depth=T.H*(+$('fill').value/100);yOut=T.H+(+$('outlet').value);dy=Math.min(.035*T.H,depth/4);
+ y0=(+$('sl').value/1000)*(depth-dy);ym=y0+dy/2;lift=(+$('lift').value)/100}
+function frame(){ctr.set(0,yOut/2,0);vsize=Math.max(yOut,2.7*T.m,T.kind=='r'?T.L+1:0);camS.dist=vsize*2.15}
+
+/* ---------- three.js ---------- */
+let R3=null;try{R3=new THREE.WebGLRenderer({canvas:$('c3'),antialias:true,alpha:true})}catch(e){}
+const sc=new THREE.Scene(),cam=new THREE.PerspectiveCamera(38,4/3,.05,400);
+sc.add(new THREE.AmbientLight(0xffffff,.5));
+[[3,6,5,.85],[-5,3,-4,.5],[0,-4,3,.3]].forEach(l=>{const d=new THREE.DirectionalLight(0xffffff,l[3]);d.position.set(l[0],l[1],l[2]);sc.add(d)});
+const gT=new THREE.Group(),gO=new THREE.Group(),gS=new THREE.Group();sc.add(gT,gO,gS);
+const clr=g=>{while(g.children.length){const o=g.children[0];g.remove(o);if(o.geometry)o.geometry.dispose();if(o.material)o.material.dispose()}};
+const ys=(lo,hi,N)=>Array.from({length:N+1},(_,i)=>lo+(hi-lo)*(.5-.5*Math.cos(Math.PI*i/N)));
+const SS=y=>Math.max(1e-3,T.s(y)),SR=(a,b)=>Math.min(SS(a),SS(b));/* slice radius: the narrower end, so the slice never sticks out of the tank */
+function shape(lo,hi){const a=ys(lo,hi,90),sh=new THREE.Shape();
+ a.forEach((y,i)=>i?sh.lineTo(-SS(y),y):sh.moveTo(-SS(y),y));for(let i=a.length-1;i>=0;i--)sh.lineTo(SS(a[i]),a[i]);sh.closePath();return sh}
+function body(lo,hi,mat){let g;
+ if(T.kind=='c')g=new THREE.LatheGeometry(ys(lo,hi,90).map(y=>new THREE.Vector2(SS(y),y)),64);
+ else{g=new THREE.ExtrudeGeometry(shape(lo,hi),{depth:T.L,bevelEnabled:false,steps:1});g.translate(0,0,-T.L/2)}
+ return new THREE.Mesh(g,mat)}
+const frustum=(a,b)=>{const r=SR(a,b);return new THREE.CylinderGeometry(r,r,b-a,56).translate(0,(a+b)/2,0)};
+function slab(a,b){const r=SR(a,b),sh=new THREE.Shape();sh.moveTo(-r,a);sh.lineTo(r,a);sh.lineTo(r,b);sh.lineTo(-r,b);sh.closePath();
+ const g=new THREE.ExtrudeGeometry(sh,{depth:T.L,bevelEnabled:false});g.translate(0,0,-T.L/2);return g}
+function wire(){const p=[],add=(a,b)=>p.push(a[0],a[1],a[2],b[0],b[1],b[2]),H=T.H;
+ if(T.kind=='c'){
+  for(let k=0;k<=8;k++){const y=H*k/8,r=T.s(y);if(r<.02)continue;for(let j=0;j<64;j++){const a=TAU*j/64,b=TAU*(j+1)/64;add([r*Math.cos(a),y,r*Math.sin(a)],[r*Math.cos(b),y,r*Math.sin(b)])}}
+  const yy=ys(0,H,40);for(let m=0;m<16;m++){const a=TAU*m/16,c=Math.cos(a),s=Math.sin(a);for(let i=0;i<40;i++)add([T.s(yy[i])*c,yy[i],T.s(yy[i])*s],[T.s(yy[i+1])*c,yy[i+1],T.s(yy[i+1])*s])}
+ }else{const yy=ys(0,H,60),z=T.L/2;
+  for(let i=0;i<60;i++)for(const sg of[-1,1])for(const zz of[-z,z])add([sg*T.s(yy[i]),yy[i],zz],[sg*T.s(yy[i+1]),yy[i+1],zz]);
+  for(let k=0;k<=8;k++){const y=H*k/8;for(const sg of[-1,1])add([sg*T.s(y),y,-z],[sg*T.s(y),y,z]);add([-T.s(y),y,-z],[T.s(y),y,-z]);add([-T.s(y),y,z],[T.s(y),y,z])}
+ }
+ const g=new THREE.BufferGeometry();g.setAttribute('position',new THREE.Float32BufferAttribute(p,3));
+ return new THREE.LineSegments(g,new THREE.LineBasicMaterial({color:0x7a8aa3,transparent:true,opacity:.5}))}
+function tube(A,B,col,r){const a=new THREE.Vector3(...A),b=new THREE.Vector3(...B),d=b.clone().sub(a),L=d.length();
+ if(L<1e-6)return new THREE.Object3D();
+ const m=new THREE.Mesh(new THREE.CylinderGeometry(r,r,L,8),new THREE.MeshBasicMaterial({color:col,depthTest:false}));
+ m.renderOrder=5;m.position.copy(a).addScaledVector(d,.5);m.quaternion.setFromUnitVectors(new THREE.Vector3(0,1,0),d.normalize());return m}
+function dashed(A,B,col,u,grp){const a=new THREE.Vector3(...A),b=new THREE.Vector3(...B),n=Math.max(1,Math.round(a.distanceTo(b)/(u*14)));
+ for(let i=0;i<n;i++)grp.add(tube(a.clone().lerp(b,(i+.1)/n).toArray(),a.clone().lerp(b,(i+.65)/n).toArray(),col,u))}
+
+function buildTank(){clr(gT);tankLbls=[];
+ gT.add(body(0,T.H,new THREE.MeshPhongMaterial({color:0x9aa8bf,transparent:true,opacity:.16,side:THREE.DoubleSide,depthWrite:false})),wire());
+ const fm=new THREE.MeshPhongMaterial({color:0x3b82f6,transparent:true,opacity:.34,side:THREE.DoubleSide,depthWrite:false});
+ gT.add(body(0,depth,fm));
+ if(T.kind=='c'){const cap=new THREE.Mesh(new THREE.CircleGeometry(SS(depth),64),fm);cap.rotation.x=-Math.PI/2;cap.position.y=depth;gT.add(cap)}
+ const mw=T.m*1.3,ld=T.kind=='r'?T.L/2+.6:T.m*1.3;
+ const pl=new THREE.Mesh(new THREE.PlaneGeometry(2*mw,2*ld).rotateX(-Math.PI/2),new THREE.MeshBasicMaterial({color:COL.d,transparent:true,opacity:.07,side:THREE.DoubleSide,depthWrite:false}));
+ pl.position.y=yOut;gT.add(pl);
+ gT.add(new THREE.LineLoop(new THREE.BufferGeometry().setFromPoints([[-mw,-ld],[mw,-ld],[mw,ld],[-mw,ld]].map(q=>new THREE.Vector3(q[0],yOut,q[1]))),new THREE.LineBasicMaterial({color:COL.d})));
+ tankLbls.push({t:'outlet',c:CSS.d,p:[mw,yOut,ld],dx:-26,dy:-10,small:1})}
+
+function buildSlice(){clr(gS);clr(gO);lbls=[];
+ const a=y0,b=y0+dy,g=T.kind=='c'?frustum(a,b):slab(a,b),u=vsize*.006,z=T.kind=='r'?T.L/2+.02:0,s=SR(a,b);
+ gO.add(new THREE.LineSegments(new THREE.EdgesGeometry(g,25),new THREE.LineBasicMaterial({color:0xf08a24,transparent:true,opacity:.7})));
+ gS.add(new THREE.Mesh(g,new THREE.MeshPhongMaterial({color:0xf08a24,shininess:30})),new THREE.LineSegments(new THREE.EdgesGeometry(g,25),new THREE.LineBasicMaterial({color:0x8a4a0c})));
+ if($('ckS').checked){const A=T.kind=='c'?[0,ym,0]:[-s,ym,z],B=[s,ym,z];gS.add(tube(A,B,COL.s,u*1.2));
+  lbls.push({t:T.kind=='c'?'r':'w',c:CSS.s,p:[(A[0]+B[0])/2,ym,z],sl:1,dx:0,dy:-16})}
+ if($('ckS').checked){const gap=vsize*.04,x=-s-gap;gS.add(tube([x,a,z],[x,b,z],COL.y,u*1.4));gS.add(tube([x,a,z],[x+gap*.8,a,z],COL.y,u*.8));gS.add(tube([x,b,z],[x+gap*.8,b,z],COL.y,u*.8));
+  lbls.push({t:'dx',c:CSS.y,p:[x,ym,z],sl:1,dx:-18,dy:0})}
+ if($('ckS').checked){const xd=T.m*1.25;dashed([s,ym,z],[xd,ym,z],COL.d,u*.7,gO);gO.add(tube([xd,ym,z],[xd,yOut-u*8,z],COL.d,u*1.2));
+  const ar=new THREE.Mesh(new THREE.ConeGeometry(u*3.2,u*9,14),new THREE.MeshBasicMaterial({color:COL.d,depthTest:false}));ar.position.set(xd,yOut-u*4.5,z);ar.renderOrder=5;gO.add(ar);
+  lbls.push({t:'d',c:CSS.d,p:[xd,(ym+yOut)/2,z],dx:16,dy:0})}}
+function place(){gS.position.y=lift*(yOut-ym);gO.children[0].visible=lift>.004}
+
+function render3(){if(!R3)return;const c3=$('c3'),box=$('p3').getBoundingClientRect(),w=Math.max(2,box.width),h=Math.max(2,box.height),dpr=window.devicePixelRatio||1;
+ if(c3.width!==Math.round(w*dpr)||c3.height!==Math.round(h*dpr)){R3.setPixelRatio(dpr);R3.setSize(w,h,false);cam.aspect=w/h;cam.updateProjectionMatrix()}
+ const {az,el,dist}=camS;cam.position.set(ctr.x+dist*Math.cos(el)*Math.sin(az),ctr.y+dist*Math.sin(el),ctr.z+dist*Math.cos(el)*Math.cos(az));
+ cam.lookAt(ctr);R3.render(sc,cam);
+ $('p3').querySelectorAll('.lb').forEach(e=>e.remove());
+ tankLbls.concat(lbls).forEach(l=>{const v=new THREE.Vector3(l.p[0],l.p[1]+(l.sl?gS.position.y:0),l.p[2]).project(cam),e=document.createElement('span');
+  e.className='lb';e.textContent=l.t;e.style.color=l.c;if(l.small)e.style.fontSize='13px';
+  e.style.left=((v.x*.5+.5)*w+l.dx)+'px';e.style.top=((-v.y*.5+.5)*h+l.dy)+'px';$('p3').appendChild(e)})}
+
+/* ---------- 2D view ---------- */
+const nice=r=>{const m=Math.pow(10,Math.floor(Math.log10(r))),u=r/m;return(u<1.5?1:u<3.5?2:u<7.5?5:10)*m};
+const fmt=v=>String(+v.toFixed(2));
+function draw2(){
+ const cv=$('c2'),box=cv.parentElement.getBoundingClientRect(),dpr=window.devicePixelRatio||1,W=box.width,Hh=box.height;
+ cv.width=Math.round(W*dpr);cv.height=Math.round(Hh*dpr);const g=cv.getContext('2d');g.setTransform(dpr,0,0,dpr,0,0);
+ const cs=getComputedStyle(document.documentElement),fg=cs.getPropertyValue('--fg').trim(),mut=cs.getPropertyValue('--mut').trim(),card=cs.getPropertyValue('--card').trim();
+ const m=T.m,xa=-m*1.4,xb=m*1.75,yb=yOut+.4,L0=46,R0=12,T0=26,B0=14;
+ const f=Math.min((W-L0-R0)/(xb-xa),(Hh-T0-B0)/yb),ox=L0+((W-L0-R0)-f*(xb-xa))/2,oy=Hh-B0-((Hh-T0-B0)-f*yb)/2,X=x=>ox+(x-xa)*f,Y=y=>oy-y*f;
+ /* ruler and grid */
+ const step=nice(yb/7),nt=Math.floor(yb/step+1e-9);
+ g.lineWidth=1;g.strokeStyle=mut;g.fillStyle=mut;g.globalAlpha=.14;g.beginPath();for(let i=0;i<=nt;i++){g.moveTo(L0,Y(i*step));g.lineTo(W-R0,Y(i*step))}g.stroke();
+ g.globalAlpha=.9;g.beginPath();g.moveTo(L0-6,Y(0));g.lineTo(L0-6,Y(nt*step));for(let i=0;i<=nt;i++){g.moveTo(L0-10,Y(i*step));g.lineTo(L0-6,Y(i*step))}g.stroke();g.globalAlpha=1;
+ g.font='12px system-ui';g.textAlign='right';for(let i=0;i<=nt;i++)g.fillText(fmt(i*step),L0-13,Y(i*step)+4);
+ g.textAlign='left';g.font='italic 14px Georgia,serif';g.fillText('x (m)',6,14);
+ /* liquid and tank */
+ const N=140,yy=ys(0,T.H,N),yf=ys(0,depth,N);
+ g.beginPath();yf.forEach((y,i)=>i?g.lineTo(X(-T.s(y)),Y(y)):g.moveTo(X(-T.s(y)),Y(y)));for(let i=N;i>=0;i--)g.lineTo(X(T.s(yf[i])),Y(yf[i]));g.closePath();
+ g.fillStyle='rgba(59,130,246,.32)';g.fill();g.strokeStyle='rgba(59,130,246,.9)';g.lineWidth=1.5;g.beginPath();g.moveTo(X(-T.s(depth)),Y(depth));g.lineTo(X(T.s(depth)),Y(depth));g.stroke();
+ g.beginPath();for(let i=N;i>=0;i--){const y=yy[i];i==N?g.moveTo(X(-T.s(y)),Y(y)):g.lineTo(X(-T.s(y)),Y(y))}for(let i=0;i<=N;i++)g.lineTo(X(T.s(yy[i])),Y(yy[i]));
+ if(T.s(T.H)<.02)g.closePath();g.strokeStyle=fg;g.lineWidth=2.5;g.lineJoin='round';g.stroke();
+ /* outlet level */
+ g.setLineDash([7,5]);g.strokeStyle=CSS.d;g.lineWidth=1.5;g.beginPath();g.moveTo(L0,Y(yOut));g.lineTo(W-R0,Y(yOut));g.stroke();g.setLineDash([]);
+ g.fillStyle=CSS.d;g.font='italic 13px Georgia,serif';g.textAlign='right';g.fillText('outlet',W-R0-2,Y(yOut)-6);
+ /* slice */
+ const off=lift*(yOut-ym),s=SR(y0,y0+dy),yc=ym+off,poly=(a,b,o)=>{const r=SR(a,b);g.beginPath();g.moveTo(X(-r),Y(a+o));g.lineTo(X(r),Y(a+o));g.lineTo(X(r),Y(b+o));g.lineTo(X(-r),Y(b+o));g.closePath()};
+ if(lift>.004){poly(y0,y0+dy,0);g.setLineDash([5,4]);g.strokeStyle='#f08a24';g.lineWidth=1.5;g.stroke();g.setLineDash([])}
+ poly(y0,y0+dy,off);g.fillStyle='rgba(240,138,36,.92)';g.fill();g.strokeStyle='#8a4a0c';g.lineWidth=1.2;g.stroke();
+ const halo=(txt,x,y,col,al)=>{g.font='italic bold 19px Georgia,serif';g.textAlign=al||'center';g.lineWidth=4;g.strokeStyle=card;g.strokeText(txt,x,y);g.fillStyle=col;g.fillText(txt,x,y)};
+ if($('ckS').checked){const x0=T.kind=='c'?0:-s;g.strokeStyle=CSS.s;g.lineWidth=3;g.beginPath();g.moveTo(X(x0),Y(yc));g.lineTo(X(s),Y(yc));
+  g.moveTo(X(s),Y(yc)-6);g.lineTo(X(s),Y(yc)+6);if(T.kind=='r'){g.moveTo(X(x0),Y(yc)-6);g.lineTo(X(x0),Y(yc)+6)}g.stroke();
+  halo(T.kind=='c'?'r':'w',X((x0+s)/2),Y(yc)-13,CSS.s)}
+ if($('ckS').checked){const px=X(-s)-14,t=Y(y0+dy+off),b=Y(y0+off);g.strokeStyle=CSS.y;g.lineWidth=3;g.beginPath();g.moveTo(px,t);g.lineTo(px,b);g.moveTo(px,t);g.lineTo(px+9,t);g.moveTo(px,b);g.lineTo(px+9,b);g.stroke();
+  halo('dx',px-6,(t+b)/2+6,CSS.y,'right')}
+ if($('ckS').checked){const xd=m*1.25,top=Y(yOut);g.strokeStyle=CSS.d;g.fillStyle=CSS.d;g.lineWidth=1.5;g.globalAlpha=.7;g.setLineDash([4,4]);g.beginPath();g.moveTo(X(s),Y(ym));g.lineTo(X(xd),Y(ym));g.stroke();g.setLineDash([]);g.globalAlpha=1;
+  g.lineWidth=2.5;g.beginPath();g.moveTo(X(xd),Y(ym));g.lineTo(X(xd),top+8);g.stroke();
+  g.beginPath();g.moveTo(X(xd),top);g.lineTo(X(xd)-5,top+11);g.lineTo(X(xd)+5,top+11);g.closePath();g.fill();
+  halo('d',X(xd)+14,(Y(ym)+top)/2+6,CSS.d)}
+ $('cap2').textContent=T.kind=='c'?'Side view, cut through the middle':'End view, the face of the tank'}
+
+function info(){$('depthOut').textContent=fmt(depth)+' m'}
+
+function update(refit){compute();if(refit)frame();if(dirty){buildTank();dirty=false}buildSlice();place();info();draw2();render3()}
+
+/* ---------- events ---------- */
+$('tank').addEventListener('change',()=>{resetLift();T=TANKS[$('tank').value];dirty=true;update(true)});
+$('fill').addEventListener('input',()=>{resetLift();dirty=true;update(false)});
+$('outlet').addEventListener('change',()=>{resetLift();dirty=true;update(true)});
+$('sl').addEventListener('input',()=>{resetLift();update(false)});
+$('lift').addEventListener('input',()=>update(false));
+$('ckS').addEventListener('change',()=>{resetLift();update(false)});
+function resetLift(){stopAnim();$('lift').value=0}
+const PUMP_SPEED=2;/* metres per second */
+let anim=0;const stopAnim=()=>{anim=0;$('pump').textContent='Pump'};
+$('pump').onclick=()=>{if(anim){stopAnim();return}if(+$('lift').value>=100)$('lift').value=0;anim=1;$('pump').textContent='Stop';let t0=null;
+ const go=t=>{if(!anim)return;if(t0==null)t0=t;const dt=Math.min(.05,(t-t0)/1000);t0=t;compute();
+  const v=+$('lift').value+dt*PUMP_SPEED/Math.max(yOut-ym,.5)*100;$('lift').value=Math.min(100,v);update(false);if(v>=100)stopAnim();else requestAnimationFrame(go)};
+ requestAnimationFrame(go)};
+let drag=null;const c3=$('c3');
+c3.addEventListener('pointerdown',e=>{drag=[e.clientX,e.clientY];c3.setPointerCapture(e.pointerId)});
+c3.addEventListener('pointerup',()=>drag=null);
+c3.addEventListener('pointermove',e=>{if(!drag)return;camS.az-=(e.clientX-drag[0])*.008;camS.el=clamp(camS.el+(e.clientY-drag[1])*.008,-1.5,1.5);drag=[e.clientX,e.clientY];render3()});
+c3.addEventListener('wheel',e=>{e.preventDefault();camS.dist=clamp(camS.dist*(1+e.deltaY*.001),vsize*.7,vsize*8);render3()},{passive:false});
+if(window.ResizeObserver){const ro=new ResizeObserver(()=>{draw2();render3()});document.querySelectorAll('.pane').forEach(p=>ro.observe(p))}
+else addEventListener('resize',()=>{draw2();render3()});
+update(true);
+</script>
+<script type="module">const h=self.claude?.hot,$=i=>document.getElementById(i),v=e=>/checkbox|radio/.test(e.type)?e.checked:e.value,was={},t={},L=new Promise(r=>addEventListener('DOMContentLoaded',r)).then(()=>document.querySelectorAll('input,textarea,select').forEach(e=>{if(/^[cr]|-o/.test(e.type)||!/[^a-z](file|select-m.*|pass(wd|words?|code|phrase|port)?|pwd|[a-z]*(secret|token)|(api|private)[\W_]*keys?|cc(n.*)?|(credit|debit)?card(n.*)?|cv[vc]|security[\W_]*(code|num.*)|ssn|iban|pin(code)?|t?otp|(account|routing)[\W_]*n(um(ber)?|o)|one-time)[^a-z]/i.test(['',e.type,e.id,e.name,e.autocomplete,e.ariaLabel,e.placeholder,e.labels?.[0]?.textContent,''].join().replace(/[A-Z]+/g,c=>' '+c)))was[e.id]=v(e)}));let n=0;for(const x of['keydown','pointerdown'])addEventListener(x,e=>e.isTrusted&&(n=0),true);addEventListener('input',e=>{t[e.target.id]=1;h?.snapshot(()=>({_:Object.keys(t).filter(i=>i in was&&$(i)).map(i=>[i,was[i],v($(i))]),n:n+1}))},true);h?.ready(async d=>{await L;if((n=d.n|0)<9)d._?.forEach(([i,a,b])=>{const e=$(i),c=e&&v(e);if(e&&was[i]===a&&c!==b)if(b===!!b)e.click();else if(e.value=b,e.value!==b)e.value=c;else for(const x of['input','change'])e.dispatchEvent(new Event(x,{bubbles:true}))})})</script>
+</body></html>
